@@ -54,7 +54,9 @@ allowed by hash only; no other script runs on them.
 
 A page can collect votes without accounts: `GET /api/votes/<name>` lists `{voters: [{name, picks}]}` and
 `POST /api/votes/<name>` with `{token, name, picks}` saves one ballot per browser (a random token the page keeps in
-local storage; an empty `picks` removes the ballot). Ballots are in `events/<name>.votes.json`; at most 200 voters per
+local storage). A ballot may also carry `adds`: up to 5 dishes the visitor typed in without a reel
+(`{id: "add-…", name, course, ingredients}`); the page shows them as dishes everyone can vote for. Empty `picks` and
+`adds` remove the ballot. Ballots are in `events/<name>.votes.json`; at most 200 voters per
 page. Anyone with the link can vote, so the names people type are stored there: mention it on the Datenschutz page if
 you use this, and delete the file when the event is over.
 

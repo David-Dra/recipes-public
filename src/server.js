@@ -48,12 +48,12 @@ const HEADERS = {
 
 const MAX_BODY = 2048;
 
-function readBody(req) {   // resolves the body, or null when it is bigger than MAX_BODY
+function readBody(req, max = MAX_BODY) {   // resolves the body, or null when it is bigger than max
   return new Promise((resolve) => {
     let size = 0;
     const parts = [];
-    req.on('data', (c) => { size += c.length; if (size <= MAX_BODY) parts.push(c); });
-    req.on('end', () => resolve(size > MAX_BODY ? null : Buffer.concat(parts).toString('utf8')));
+    req.on('data', (c) => { size += c.length; if (size <= max) parts.push(c); });
+    req.on('end', () => resolve(size > max ? null : Buffer.concat(parts).toString('utf8')));
     req.on('error', () => resolve(null));
   });
 }
@@ -127,7 +127,7 @@ export function createApp({ settings: base, dataDir, getIndex, hub = makeHub({})
       if (req.method === 'GET') return json(200, publicVotes(dataDir, voteSlug, req.headers['x-vote-token']));
       if (req.method !== 'POST') return send(405, 'text/plain', 'method not allowed', { allow: 'GET, POST' });
       if (req.headers.origin && req.headers.origin !== origin) return json(403, { ok: false, message: 'forbidden' });
-      return readBody(req).then((body) => {
+      return readBody(req, 8192).then((body) => {   // a ballot with typed-in dishes and their ingredients
         if (body === null) return json(413, { ok: false, message: 'too big' });
         let ballot = null;
         try { ballot = JSON.parse(body); } catch { /* checked below */ }

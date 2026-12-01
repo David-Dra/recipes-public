@@ -1,8 +1,9 @@
 // Event pages with a vote (e.g. a family dinner menu): data/events/<slug>.html is served at /<slug>, its votes live in
 // data/events/<slug>.votes.json. The page files are pushed onto the CT like impressum.toml and never go into this repo.
 //
-// GET  /api/votes/<slug>  -> {voters: [{name, picks, mine?}]}   (never the tokens)
-// POST /api/votes/<slug>  {token, name, picks}  -> {ok: true}     one ballot per token; empty picks removes it
+// GET  /api/votes/<slug>  -> {voters: [{name, picks, adds, mine?}]}   (never the tokens)
+// POST /api/votes/<slug>  {token, name, picks, adds?}  -> {ok: true}   one ballot per token; empty picks and adds remove it
+// `adds` are dishes a visitor typed in (no reel): [{id: "add-…", name, course, ingredients: [..]}], at most MAX_ADDS.
 // The token is a random string the page keeps in the visitor's browser: no accounts, so anyone with the link can
 // vote, and a ballot can only be changed from the browser that cast it (or by editing the file on the CT).
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
@@ -15,6 +16,9 @@ const TOKEN = /^[A-Za-z0-9]{16,64}$/;
 const PICK = /^[A-Za-z0-9_-]{1,60}$/;
 export const MAX_VOTERS = 200;
 const MAX_PICKS = 60;
+export const MAX_ADDS = 5;
+const ADD_ID = /^add-[A-Za-z0-9]{6,16}$/;
+const plain = (s, n) => typeof s === 'string' && s.trim() && s.length <= n && !/[\u0000-\u001f<>]/.test(s);
 
 const pagePath = (dataDir, slug) => join(dataDir, 'events', `${slug}.html`);
 const votesPath = (dataDir, slug) => join(dataDir, 'events', `${slug}.votes.json`);
@@ -37,7 +41,7 @@ function load(dataDir, slug) {
 
 // `token` (from the x-vote-token header) marks the asking browser's own ballot as mine: true.
 export function publicVotes(dataDir, slug, token) {
-  return { voters: Object.entries(load(dataDir, slug)).map(([t, { name, picks }]) => ({ name, picks, ...(t === token ? { mine: true } : {}) })) };
+  return { voters: Object.entries(load(dataDir, slug)).map(([t, { name, picks, adds = [] }]) => ({ name, picks, adds, ...(t === token ? { mine: true } : {}) })) };
 }
 
 // Checks a ballot; returns an error text for the visitor, or null when it is fine.
@@ -47,6 +51,14 @@ export function checkBallot(b) {
   const name = typeof b.name === 'string' ? b.name.trim() : '';
   if (!name || name.length > 40 || /[\u0000-\u001f<>]/.test(name)) return 'Bitte gib einen Namen mit höchstens 40 Zeichen ein.';
   if (!Array.isArray(b.picks) || b.picks.length > MAX_PICKS || !b.picks.every((p) => typeof p === 'string' && PICK.test(p))) return 'Ungültige Auswahl.';
+  const adds = b.adds ?? [];
+  if (!Array.isArray(adds) || adds.length > MAX_ADDS) return `Höchstens ${MAX_ADDS} eigene Gerichte.`;
+  for (const a of adds) {
+    if (!a || typeof a.id !== 'string' || !ADD_ID.test(a.id)) return 'Ungültige Anfrage.';
+    if (!plain(a.name, 60) || !plain(a.course, 40)) return 'Bitte gib dem Gericht einen Namen mit höchstens 60 Zeichen.';
+    const ing = a.ingredients ?? [];
+    if (!Array.isArray(ing) || ing.length > 15 || !ing.every((i) => plain(i, 80))) return 'Höchstens 15 Zutaten mit je 80 Zeichen.';
+  }
   return null;
 }
 
@@ -54,10 +66,11 @@ export function checkBallot(b) {
 export function saveBallot(dataDir, slug, b) {
   const all = load(dataDir, slug);
   const picks = [...new Set(b.picks)];
-  if (!picks.length) delete all[b.token];
+  const adds = (b.adds ?? []).map((a) => ({ id: a.id, name: a.name.trim(), course: a.course.trim(), ingredients: (a.ingredients ?? []).map((i) => i.trim()) }));
+  if (!picks.length && !adds.length) delete all[b.token];
   else {
     if (!all[b.token] && Object.keys(all).length >= MAX_VOTERS) return { status: 429, message: 'Es haben schon zu viele abgestimmt.' };
-    all[b.token] = { name: b.name.trim(), picks, at: new Date().toISOString() };
+    all[b.token] = { name: b.name.trim(), picks, adds, at: new Date().toISOString() };
   }
   const file = votesPath(dataDir, slug);
   writeFileSync(`${file}.tmp`, JSON.stringify(all, null, 1));

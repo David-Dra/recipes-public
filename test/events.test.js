@@ -49,7 +49,7 @@ test('a ballot is saved, changed, shown without its token and removed when empty
   assert.equal((await vote(base, { token: 'b'.repeat(20), name: 'Tom', picks: ['b-1'] })).status, 200);
   assert.equal((await vote(base, { token: TOKEN, name: 'Oma', picks: ['c-2'] })).status, 200);
   const got = await (await fetch(`${base}/api/votes/fest`)).json();
-  assert.deepEqual(got, { voters: [{ name: 'Oma', picks: ['c-2'] }, { name: 'Tom', picks: ['b-1'] }] });
+  assert.deepEqual(got, { voters: [{ name: 'Oma', picks: ['c-2'], adds: [] }, { name: 'Tom', picks: ['b-1'], adds: [] }] });
   assert.ok(!JSON.stringify(got).includes(TOKEN));
   const mine = await (await fetch(`${base}/api/votes/fest`, { headers: { 'x-vote-token': TOKEN } })).json();
   assert.deepEqual(mine.voters.map((v) => v.mine ?? false), [true, false]);
@@ -65,9 +65,23 @@ test('bad ballots and other sites are refused', async (t) => {
     assert.equal((await vote(base, b)).status, 400, JSON.stringify(b));
   }
   assert.equal((await vote(base, { token: TOKEN, name: 'A', picks: ['a'] }, { origin: 'https://evil.example' })).status, 403);
-  const big = await fetch(`${base}/api/votes/fest`, { method: 'POST', body: 'x'.repeat(5000) });
+  const big = await fetch(`${base}/api/votes/fest`, { method: 'POST', body: 'x'.repeat(9000) });
   assert.equal(big.status, 413);
   assert.equal((await fetch(`${base}/api/votes/fest`, { method: 'PUT' })).status, 405);
+});
+
+test('typed-in dishes travel with the ballot, are checked, and keep it alive without picks', async (t) => {
+  const { base } = await start(t);
+  const rotkohl = { id: 'add-abc123', name: ' Rotkohl ', course: 'Beilagen', ingredients: ['1 Rotkohl', ' 2 Äpfel'] };
+  assert.equal((await vote(base, { token: TOKEN, name: 'Ana', picks: [], adds: [rotkohl] })).status, 200);
+  assert.deepEqual((await (await fetch(`${base}/api/votes/fest`)).json()).voters,
+    [{ name: 'Ana', picks: [], adds: [{ id: 'add-abc123', name: 'Rotkohl', course: 'Beilagen', ingredients: ['1 Rotkohl', '2 Äpfel'] }] }]);
+  for (const adds of [[{ ...rotkohl, id: 'abc-0' }], [{ ...rotkohl, name: '<script>' }], [{ ...rotkohl, ingredients: Array(16).fill('x') }],
+    Array(6).fill(rotkohl), 'x']) {
+    assert.equal((await vote(base, { token: TOKEN, name: 'Ana', picks: [], adds })).status, 400, JSON.stringify(adds));
+  }
+  assert.equal((await vote(base, { token: TOKEN, name: 'Ana', picks: [], adds: [] })).status, 200);
+  assert.deepEqual((await (await fetch(`${base}/api/votes/fest`)).json()).voters, []);
 });
 
 test('new voters stop at the cap, existing ones can still change', async (t) => {
