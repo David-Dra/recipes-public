@@ -44,7 +44,7 @@ test('recipe page has reel button only with reelUrl', () => {
   assert.doesNotMatch(renderRecipe(shawarma, S), /instagram\.com/);
   const withReel = renderRecipe({ ...shawarma, reelUrl: 'https://www.instagram.com/reel/X1/' }, S);
   assert.match(withReel, /href="https:\/\/www\.instagram\.com\/reel\/X1\/"[^>]*rel="noopener noreferrer"/);
-  assert.match(withReel, /Watch the original reel on Instagram/);
+  assert.match(withReel, /Watch the original video/);
 });
 
 test('creator line hidden when credit_creators false', () => {

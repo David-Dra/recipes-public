@@ -3,7 +3,7 @@
 
 const ESTIMATED = /\s*Nährwerte pro Portion geschätzt[^\n]*/;
 const DURATION = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?$/;
-const REEL = /^https:\/\/(www\.)?instagram\.com\/[^\s"'<>]+$/;
+const REEL = /^https:\/\/((www\.)?instagram\.com|www\.youtube\.com)\/[^\s"'<>]+$/;
 
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 

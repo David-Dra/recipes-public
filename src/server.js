@@ -7,7 +7,7 @@ import { renderHome, renderRecipe, renderNotFound, renderQueue, renderImpressum,
 import { loadLegal } from './legal.js';
 import { makeHub, hubFromEnv } from './hub.js';
 import { berlinClock } from './berlin.js';
-import { normalise } from './link.js';
+import { normalise, shortcodeOf } from './link.js';
 import T from './strings.js';
 import { SLUG, hasEvent, eventPage, publicVotes, checkBallot, saveBallot, votesRoute, extraRoute, extraDishes, extraImage } from './events.js';
 
@@ -61,7 +61,7 @@ function readBody(req) {   // resolves the body, or null when it is bigger than 
 // Saved entries get their recipe page once the sync has the recipe (matched by the reel's shortcode).
 function withSlugs(queue, index) {
   if (!queue) return null;
-  const bySc = new Map((index?.recipes || []).filter((r) => r.reelUrl).map((r) => [r.reelUrl.split('/').filter(Boolean).at(-1), r.slug]));
+  const bySc = new Map((index?.recipes || []).filter((r) => r.reelUrl).map((r) => [shortcodeOf(r.reelUrl), r.slug]));
   return { ...queue, entries: queue.entries.map((e) => (bySc.has(e.shortcode) ? { ...e, slug: bySc.get(e.shortcode) } : e)) };
 }
 
