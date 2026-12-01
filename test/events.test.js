@@ -6,16 +6,16 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createApp } from '../src/server.js';
 import { DEFAULTS } from '../src/settings.js';
-import { MAX_VOTERS } from '../src/events.js';
+import { MAX_VOTERS, EXTRA_EVERY, extraDishes } from '../src/events.js';
 
 const SCRIPT = 'console.log(1)';
 const PAGE = `<title>Fest</title><p>Menü</p><script>${SCRIPT}</script>`;
 
-async function start(t) {
+async function start(t, hub = undefined) {
   const dataDir = mkdtempSync(join(tmpdir(), 'ev-'));
   mkdirSync(join(dataDir, 'events'));
   writeFileSync(join(dataDir, 'events', 'fest.html'), PAGE);
-  const app = createApp({ settings: DEFAULTS, dataDir, getIndex: () => null });
+  const app = createApp({ settings: DEFAULTS, dataDir, getIndex: () => null, ...(hub ? { hub } : {}) });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   t.after(() => new Promise((r) => app.close(r)));
   return { base: `http://127.0.0.1:${app.address().port}`, dataDir };
@@ -76,4 +76,45 @@ test('new voters stop at the cap, existing ones can still change', async (t) => 
   writeFileSync(join(dataDir, 'events', 'fest.votes.json'), JSON.stringify(full));
   assert.equal((await vote(base, { token: TOKEN, name: 'Neu', picks: ['a'] })).status, 429);
   assert.equal((await vote(base, { token: `t${'0'.repeat(19)}`, name: 'x', picks: ['b'] })).status, 200);
+});
+
+// A hub stand-in: answers (or not) like hub.js's event() / eventImage()
+function fakeHub() {
+  const h = { configured: false, down: false, cached: () => null, queue: async () => null, calls: 0, up: true,
+    async event(slug) { h.calls += 1; return h.up ? { dishes: [
+      { id: 'AAA111-0', shortcode: 'AAA111', name: ' Garnelen-Tacos ', course: 'Hauptgerichte', recipeYield: 4,
+        recipeIngredient: ['400 g Garnelen', 7], recipeInstructions: ['Braten.'], secret: 'x' },
+      { id: 'bad id', shortcode: 'AAA111', name: 'x', course: 'Beilagen' }] } : null; },
+    async eventImage(slug, sc) { return h.up && sc === 'AAA111' ? Buffer.from([0xff, 0xd8, 1]) : null; } };
+  return h;
+}
+
+test('extra dishes come from the hub, cleaned, cached and kept for when the hub is down', async (t) => {
+  const hub = fakeHub();
+  const { base, dataDir } = await start(t, hub);
+  const got = await (await fetch(`${base}/api/events/fest/dishes`)).json();
+  assert.deepEqual(got, { dishes: [{ id: 'AAA111-0', shortcode: 'AAA111', name: 'Garnelen-Tacos', course: 'Hauptgerichte',
+    recipeYield: 4, recipeIngredient: ['400 g Garnelen'], recipeInstructions: ['Braten.'] }] });
+  await fetch(`${base}/api/events/fest/dishes`);
+  assert.equal(hub.calls, 1);                                     // cached for a few minutes
+  assert.ok(readFileSync(join(dataDir, 'events', 'fest.extra.json'), 'utf8').includes('Garnelen'));
+  const img = await fetch(`${base}/api/events/fest/img/AAA111.jpg`);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  hub.up = false;
+  assert.equal((await fetch(`${base}/api/events/fest/img/AAA111.jpg`)).status, 200);   // kept on disk
+  assert.equal((await fetch(`${base}/api/events/fest/img/ZZZ999.jpg`)).status, 404);
+  assert.equal((await fetch(`${base}/api/events/nope/dishes`)).status, 404);
+});
+
+test('without the hub the page gets the dishes saved last time, or none', async (t) => {
+  const hub = fakeHub();
+  hub.up = false;
+  const { base, dataDir } = await start(t, hub);
+  assert.deepEqual(await (await fetch(`${base}/api/events/fest/dishes`)).json(), { dishes: [] });
+  const saved = { dishes: [{ id: 'B-0', name: 'Alt' }] };
+  writeFileSync(join(dataDir, 'events', 'fest.extra.json'), JSON.stringify(saved));
+  const later = Date.now() + EXTRA_EVERY + 1;   // past the cache: asks the hub (down) and falls back to the file
+  assert.deepEqual(await extraDishes(dataDir, 'fest', hub, later), saved);
+  assert.equal(hub.calls, 2);
 });

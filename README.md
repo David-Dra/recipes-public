@@ -58,6 +58,11 @@ local storage; an empty `picks` removes the ballot). Ballots are in `events/<nam
 page. Anyone with the link can vote, so the names people type are stored there: mention it on the Datenschutz page if
 you use this, and delete the file when the event is over.
 
+A page can also show dishes Nexus adds over time (reels saved in an Instagram folder, `hub/event_menu.py`):
+`GET /api/events/<name>/dishes` asks the hub at most every 3 minutes and keeps the last answer in
+`events/<name>.extra.json`; `GET /api/events/<name>/img/<shortcode>.jpg` fetches a dish picture once and keeps it in
+`events/<name>-img/`. Both need the hub secrets; without the hub the page shows what it got last.
+
 ## Impressum and Datenschutz
 
 Name, address and e-mail never go into this repo. Fill in a copy of `impressum.example.toml` and put it into the site's

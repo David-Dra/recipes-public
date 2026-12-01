@@ -9,7 +9,7 @@ import { makeHub, hubFromEnv } from './hub.js';
 import { berlinClock } from './berlin.js';
 import { normalise } from './link.js';
 import T from './strings.js';
-import { SLUG, hasEvent, eventPage, publicVotes, checkBallot, saveBallot, votesRoute } from './events.js';
+import { SLUG, hasEvent, eventPage, publicVotes, checkBallot, saveBallot, votesRoute, extraRoute, extraDishes, extraImage } from './events.js';
 
 // Colours of the sort pills and their values (protein per 100 kcal uses the accent). Readable on the dark glass.
 export const PALETTE = { protein: '#4ade80', kcal: '#fb923c', quick: '#c084fc', newest: '#f472b6' };
@@ -136,6 +136,16 @@ export function createApp({ settings: base, dataDir, getIndex, hub = makeHub({})
         const r = saveBallot(dataDir, voteSlug, ballot);
         return json(r.status, r.status === 200 ? { ok: true } : { ok: false, message: r.message });
       }).catch(() => json(500, { ok: false, message: 'Speichern ging nicht. Bitte später noch einmal.' }));
+    }
+    const extra = extraRoute(path);
+    if (extra && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (!hasEvent(dataDir, extra.slug)) return json(404, { ok: false });
+      if (!extra.shortcode) {
+        return extraDishes(dataDir, extra.slug, hub).then((v) => json(200, v)).catch(() => json(200, { dishes: [] }));
+      }
+      return extraImage(dataDir, extra.slug, extra.shortcode, hub)
+        .then((img) => (img ? send(200, 'image/jpeg', img, { 'cache-control': 'public, max-age=86400' }) : json(404, { ok: false })))
+        .catch(() => json(404, { ok: false }));
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'text/plain', 'method not allowed', { allow: 'GET, HEAD' });
 

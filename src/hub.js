@@ -61,6 +61,29 @@ export function makeHub({ url = '', token = '', timeoutMs = 5000, cacheMs = 1000
         return PAUSED;
       }
     },
+    // Extra dishes for an event page (hub/event_menu.py: reels from a saved Instagram folder); null when unreachable.
+    async event(slug) {
+      if (!base || !token) return null;
+      try {
+        const r = await call('GET', `/api/recipe-site/event/${slug}`);
+        return r.status === 200 && Array.isArray(r.body.dishes) ? r.body : null;
+      } catch {
+        return null;
+      }
+    },
+    // A dish picture (JPEG under 2 MB), or null.
+    async eventImage(slug, shortcode) {
+      if (!base || !token) return null;
+      try {
+        const res = await fetch(`${base}/api/recipe-site/event/${slug}/img/${shortcode}.jpg`, { headers: { authorization: headers.authorization },
+          redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+        if (res.status !== 200) return null;
+        const buf = Buffer.from(await res.arrayBuffer());
+        return buf.length < 2_000_000 && buf[0] === 0xff && buf[1] === 0xd8 ? buf : null;
+      } catch {
+        return null;
+      }
+    },
   };
   return hub;
 }

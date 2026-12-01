@@ -5,7 +5,7 @@
 // POST /api/votes/<slug>  {token, name, picks}  -> {ok: true}     one ballot per token; empty picks removes it
 // The token is a random string the page keeps in the visitor's browser: no accounts, so anyone with the link can
 // vote, and a ballot can only be changed from the browser that cast it (or by editing the file on the CT).
-import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -66,3 +66,57 @@ export function saveBallot(dataDir, slug, b) {
 }
 
 export function votesRoute(path) { return VOTES.exec(path)?.[1] ?? null; }
+
+// Extra dishes from the hub (reels saved in an Instagram folder, written up in German there). Asked at most every
+// few minutes; the last good answer is kept on disk, so the page still shows them while the hub is down.
+// GET /api/events/<slug>/dishes -> {dishes: [{id, shortcode, name, course, recipeYield?, recipeIngredient, recipeInstructions}]}
+// GET /api/events/<slug>/img/<shortcode>.jpg -> the dish picture (fetched once, then served from disk)
+const EXTRA = /^\/api\/events\/([a-z0-9-]{1,40})\/(dishes|img\/([A-Za-z0-9_-]{1,40})\.jpg)$/;
+const ID = /^[A-Za-z0-9_-]{1,40}-\d{1,2}$/;
+export const EXTRA_EVERY = 3 * 60_000;
+export function extraRoute(path) {
+  const m = EXTRA.exec(path);
+  return m ? { slug: m[1], shortcode: m[3] ?? null } : null;
+}
+
+const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+const strs = (a, n, k) => (Array.isArray(a) ? a.map((x) => str(x, n)).filter(Boolean).slice(0, k) : []);
+// The hub is trusted, but its answer still goes onto a public page: keep only the fields the page uses, as text.
+export function cleanDishes(body) {
+  return (Array.isArray(body?.dishes) ? body.dishes : []).filter((d) => d && ID.test(d.id) && PICK.test(d.shortcode || '')).map((d) => ({
+    id: d.id, shortcode: d.shortcode, name: str(d.name, 120), course: str(d.course, 40),
+    ...(Number.isInteger(d.recipeYield) ? { recipeYield: d.recipeYield } : {}),
+    recipeIngredient: strs(d.recipeIngredient, 200, 40), recipeInstructions: strs(d.recipeInstructions, 600, 30),
+  })).filter((d) => d.name && d.course);
+}
+
+const extraPath = (dataDir, slug) => join(dataDir, 'events', `${slug}.extra.json`);
+const cache = new Map();   // data folder + slug -> {at, value}
+export async function extraDishes(dataDir, slug, hub, now = Date.now()) {
+  const key = `${dataDir}|${slug}`;
+  const c = cache.get(key);
+  if (c && now - c.at < EXTRA_EVERY) return c.value;
+  let value = null;
+  const fresh = await hub.event(slug);
+  if (fresh) {
+    value = { dishes: cleanDishes(fresh) };
+    try {
+      writeFileSync(`${extraPath(dataDir, slug)}.tmp`, JSON.stringify(value));
+      renameSync(`${extraPath(dataDir, slug)}.tmp`, extraPath(dataDir, slug));
+    } catch { /* the page still gets them now */ }
+  } else {
+    try { value = JSON.parse(readFileSync(extraPath(dataDir, slug), 'utf8')); } catch { value = { dishes: [] }; }
+  }
+  cache.set(key, { at: now, value });
+  return value;
+}
+
+export async function extraImage(dataDir, slug, shortcode, hub) {
+  const file = join(dataDir, 'events', `${slug}-img`, `${shortcode}.jpg`);
+  try { return readFileSync(file); } catch { /* not fetched yet */ }
+  const img = await hub.eventImage(slug, shortcode);
+  if (img) {
+    try { mkdirSync(join(dataDir, 'events', `${slug}-img`), { recursive: true }); writeFileSync(file, img); } catch { /* served anyway */ }
+  }
+  return img;
+}
