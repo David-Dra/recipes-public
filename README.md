@@ -45,6 +45,19 @@ two secrets for it: `NEXUS_HUB_URL` and `NEXUS_HUB_TOKEN` (a hub token scoped to
 box is hidden. `/queue` shows today's links and their state. `submit_enabled` and `ask_for_more` are in
 `settings.toml`; the limit (10 links every 3 hours, all visitors together) is set in the hub.
 
+## Event pages with a vote
+
+A finished HTML page in the data folder, `events/<name>.html`, is served at `/<name>` (lowercase letters, digits and
+`-`). Like the Impressum, these pages never go into this repo: push them onto the CT
+(`pct push <ctid> page.html /srv/site/data/events/<name>.html --user site --group site`). Their inline scripts are
+allowed by hash only; no other script runs on them.
+
+A page can collect votes without accounts: `GET /api/votes/<name>` lists `{voters: [{name, picks}]}` and
+`POST /api/votes/<name>` with `{token, name, picks}` saves one ballot per browser (a random token the page keeps in
+local storage; an empty `picks` removes the ballot). Ballots are in `events/<name>.votes.json`; at most 200 voters per
+page. Anyone with the link can vote, so the names people type are stored there: mention it on the Datenschutz page if
+you use this, and delete the file when the event is over.
+
 ## Impressum and Datenschutz
 
 Name, address and e-mail never go into this repo. Fill in a copy of `impressum.example.toml` and put it into the site's

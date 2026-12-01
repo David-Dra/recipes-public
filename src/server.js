@@ -9,6 +9,7 @@ import { makeHub, hubFromEnv } from './hub.js';
 import { berlinClock } from './berlin.js';
 import { normalise } from './link.js';
 import T from './strings.js';
+import { SLUG, hasEvent, eventPage, publicVotes, checkBallot, saveBallot, votesRoute } from './events.js';
 
 // Colours of the sort pills and their values (protein per 100 kcal uses the accent). Readable on the dark glass.
 export const PALETTE = { protein: '#4ade80', kcal: '#fb923c', quick: '#c084fc', newest: '#f472b6' };
@@ -120,6 +121,22 @@ export function createApp({ settings: base, dataDir, getIndex, hub = makeHub({})
         return submit(req, index, html, json).catch(() => html(503, renderQueue(null, s, { message: T.paused })));
       }
     }
+    const voteSlug = votesRoute(path);
+    if (voteSlug) {
+      if (!hasEvent(dataDir, voteSlug)) return json(404, { ok: false });
+      if (req.method === 'GET') return json(200, publicVotes(dataDir, voteSlug, req.headers['x-vote-token']));
+      if (req.method !== 'POST') return send(405, 'text/plain', 'method not allowed', { allow: 'GET, POST' });
+      if (req.headers.origin && req.headers.origin !== origin) return json(403, { ok: false, message: 'forbidden' });
+      return readBody(req).then((body) => {
+        if (body === null) return json(413, { ok: false, message: 'too big' });
+        let ballot = null;
+        try { ballot = JSON.parse(body); } catch { /* checked below */ }
+        const bad = checkBallot(ballot);
+        if (bad) return json(400, { ok: false, message: bad });
+        const r = saveBallot(dataDir, voteSlug, ballot);
+        return json(r.status, r.status === 200 ? { ok: true } : { ok: false, message: r.message });
+      }).catch(() => json(500, { ok: false, message: 'Speichern ging nicht. Bitte später noch einmal.' }));
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'text/plain', 'method not allowed', { allow: 'GET, HEAD' });
 
     if (path === '/healthz') return send(200, 'text/plain', 'ok');
@@ -169,6 +186,11 @@ export function createApp({ settings: base, dataDir, getIndex, hub = makeHub({})
       const urls = ['/', ...(index?.recipes || []).map((r) => `/r/${r.slug}`)];
       return send(200, 'application/xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${
         urls.map((u) => `<url><loc>${esc(s.base_url + u)}</loc></url>`).join('\n')}\n</urlset>\n`);
+    }
+    const ev = SLUG.exec(path);
+    if (ev && hasEvent(dataDir, ev[1])) {
+      const page = eventPage(dataDir, ev[1]);
+      return send(200, 'text/html; charset=utf-8', page.html, { 'cache-control': 'no-cache', 'content-security-policy': page.csp });
     }
     return html(404, renderNotFound(s));
   });
